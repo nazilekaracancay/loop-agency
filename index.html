@@ -89,6 +89,7 @@ nav.scrolled{padding:15px 52px}
 .service-card:hover::before{transform:scaleX(1)}
 .service-card:hover{background:var(--bg-card-hover)}
 .services-grid .service-card:last-child:nth-child(3n+1){grid-column:1/-1}
+@media(min-width:1101px){.services-grid .service-card:last-child:nth-child(3n+1) .service-bullets{display:grid;grid-template-columns:repeat(3,1fr);column-gap:32px}}
 .service-card.premium{background:linear-gradient(135deg,#141414 0%,#0f1a00 100%);border-color:rgba(200,255,0,0.12)}
 .service-num{font-family:var(--font-display);font-size:12px;letter-spacing:3px;color:var(--text-muted);margin-bottom:24px}
 .service-card h3{font-family:var(--font-display);font-size:24px;letter-spacing:2px;margin-bottom:14px;transition:color .25s}
