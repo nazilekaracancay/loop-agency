@@ -169,7 +169,7 @@
           <div class="lw-mark" aria-hidden="true"></div>
           <div class="lw-title">
             <div class="lw-name" id="lw-name">LOOP Asistan</div>
-            <div class="lw-status">Çevrimiçi · Genellikle saniyeler içinde yanıtlar</div>
+            <div class="lw-status">Çevrimiçi · Hızlı yanıt</div>
           </div>
           <a class="lw-hbtn wa" href="${WA_URL}" target="_blank" rel="noopener" aria-label="WhatsApp'tan yazın" title="WhatsApp">${svg('wa')}</a>
           <button class="lw-hbtn" type="button" id="lw-reset" aria-label="Yeni sohbet" title="Yeni sohbet">${svg('reset')}</button>
