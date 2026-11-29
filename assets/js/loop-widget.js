@@ -1,7 +1,8 @@
 /**
- * LOOP Agency — AI Müşteri Asistanı Widget
- * GitHub Pages'de çalışan, loopagency.company sitesine gömülü versiyon
+ * LOOP Agency — AI Müşteri Asistanı Widget (v4)
+ * loopagency.company sitesine gömülü sohbet asistanı.
  * Kullanım: <script src="assets/js/loop-widget.js"></script>
+ * Sistem talimatları, model ve limitler sunucu tarafında (api/chat.js) tutulur.
  */
 
 (function () {
@@ -9,199 +10,145 @@
 
   // ─── CONFIG ─────────────────────────────────────────────
   const CFG = {
-    whatsapp: '+905301431564',          // Başında + ile gerçek numaranızı girin
-    whatsappMsg: 'Merhaba! Web sitesindeki AI asistanından yönlendirildim, bilgi almak istiyorum.',
+    whatsapp: '+905301431564',
+    whatsappMsg: 'Merhaba! Web sitesindeki LOOP asistanından yönlendirildim, bilgi almak istiyorum.',
     contactUrl: '#contact',
-    primaryColor: '#c8ff00',
-    darkBg: '#0f0f0f',
-    storageKey: 'loop_chat_v3',
-    openDelay: 0,                       // ms — ilk açılış gecikmesi (0 = kapalı başlar)
-    greeting: 'Merhaba! 👋 LOOP Asistan burada. Shopify mağaza ve marka kurulumu, Shopify\'a geçiş, Meta reklam yönetimi, AI otomasyon, kurumsal web sitesi ve mentörlük hakkında yardımcı olabilirim.',
+    storageKey: 'loop_chat_v4',
+    greeting: 'Merhaba, ben LOOP Asistan. Shopify mağaza ve marka kurulumu, Meta reklamları, AI otomasyon, kurumsal web sitesi veya mentörlük hakkında sorularınızı yanıtlayabilirim. Size nasıl yardımcı olabilirim?',
+    topics: [
+      { label: 'Shopify marka kurulumu', q: 'Sıfırdan Shopify mağazası ve marka kurmak istiyorum.' },
+      { label: "Shopify'a geçiş", q: "Mevcut mağazamı Shopify'a taşımak istiyorum." },
+      { label: 'Meta reklam yönetimi', q: 'Meta reklamlarımı yönetecek bir ekip arıyorum.' },
+      { label: 'AI otomasyon', q: 'İşletmemde AI ile neleri otomatikleştirebilirim?' },
+      { label: 'Kurumsal web sitesi', q: 'Online satış yapmıyorum, kurumsal bir web sitesine ihtiyacım var.' },
+      { label: 'Mentörlük', q: 'Shopify mentörlüğü nasıl işliyor?' },
+    ],
   };
+  const WA_URL = `https://wa.me/${CFG.whatsapp.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(CFG.whatsappMsg)}`;
 
-  // Sistem talimatları sunucu tarafında (api/chat.js) tutulur; istemci değiştiremez.
+  const ICON = {
+    chat: '<path d="M21 12a8.5 8.5 0 01-12.4 7.5L3 21l1.5-5.4A8.5 8.5 0 1121 12z"/>',
+    close: '<path d="M18 6L6 18M6 6l12 12"/>',
+    send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    reset: '<path d="M3 12a9 9 0 109-9 9.7 9.7 0 00-6.7 2.8L3 8"/><path d="M3 3v5h5"/>',
+    wa: '<path d="M21 11.5a8.4 8.4 0 01-12.3 7.4L3 21l2-5.6A8.4 8.4 0 1121 11.5z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a3.7 3.7 0 01-1.8-1.8l.8-1-1-2L9 9.5z"/>',
+    form: '<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  };
+  const svg = (name, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICON[name]}</svg>`;
 
   // ─── STATE ──────────────────────────────────────────────
   let history = [];
   let isOpen = false;
   let isTyping = false;
   let initialized = false;
+  let lastFocus = null;
 
   // ─── CSS ────────────────────────────────────────────────
   function injectStyles() {
     const style = document.createElement('style');
     style.id = 'loop-widget-styles';
     style.textContent = `
-      #loop-widget * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'DM Sans', -apple-system, sans-serif; }
-      #loop-trigger {
-        position: fixed; bottom: 28px; right: 28px; z-index: 99999;
-        width: 60px; height: 60px; border-radius: 50%;
-        background: ${CFG.primaryColor}; border: none; cursor: pointer;
-        box-shadow: 0 6px 32px rgba(200,255,0,0.4);
-        display: flex; align-items: center; justify-content: center;
-        transition: transform .2s, box-shadow .2s;
-        animation: loop-pop .4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-      }
-      #loop-trigger:hover { transform: scale(1.1); box-shadow: 0 10px 48px rgba(200,255,0,0.5); }
-      #loop-trigger svg { width: 26px; height: 26px; stroke: #0a0a0a; fill: none; stroke-width: 2.2; transition: opacity .2s; }
-      #loop-trigger .icon-close { display: none; }
-      #loop-trigger.open .icon-chat { display: none; }
-      #loop-trigger.open .icon-close { display: block; }
-      #loop-badge {
-        position: absolute; top: -3px; right: -3px;
-        width: 18px; height: 18px; border-radius: 50%;
-        background: #ef4444; border: 2px solid #fff;
-        font-size: 10px; font-weight: 600; color: #fff;
-        display: flex; align-items: center; justify-content: center;
-        animation: loop-pulse-badge 2s ease infinite;
-      }
-      #loop-panel {
-        position: fixed; bottom: 100px; right: 28px; z-index: 99998;
-        width: 380px; max-width: calc(100vw - 40px);
-        background: ${CFG.darkBg}; border: 1px solid rgba(255,255,255,0.08);
-        border-radius: 20px; overflow: hidden;
-        display: flex; flex-direction: column; height: 560px;
-        box-shadow: 0 32px 80px rgba(0,0,0,0.7);
-        transition: opacity .25s, transform .25s;
-        transform-origin: bottom right;
-      }
-      #loop-panel.hidden { opacity: 0; pointer-events: none; transform: scale(.93) translateY(16px); }
-      .loop-header {
-        padding: 16px 18px; background: #161616;
-        border-bottom: 1px solid rgba(255,255,255,0.07);
-        display: flex; align-items: center; gap: 12px; flex-shrink: 0;
-      }
-      .loop-avatar {
-        width: 38px; height: 38px; border-radius: 50%;
-        background: rgba(200,255,0,0.12); border: 1.5px solid rgba(200,255,0,0.25);
-        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-        position: relative;
-      }
-      .loop-avatar svg { width: 18px; height: 18px; stroke: ${CFG.primaryColor}; fill: none; stroke-width: 1.8; }
-      .loop-status-dot {
-        position: absolute; bottom: 1px; right: 1px;
-        width: 9px; height: 9px; border-radius: 50%;
-        background: #22c55e; border: 2px solid #161616;
-      }
-      .loop-header-text { flex: 1; }
-      .loop-name { font-size: 14px; font-weight: 500; color: #f0ece4; }
-      .loop-online { font-size: 11px; color: #7a756a; display: flex; align-items: center; gap: 5px; margin-top: 1px; }
-      .loop-online::before { content:''; width:5px; height:5px; border-radius:50%; background:#22c55e; display:inline-block; }
-      .loop-close-btn {
-        background: none; border: none; cursor: pointer;
-        color: #7a756a; font-size: 22px; line-height: 1;
-        padding: 4px; border-radius: 6px; transition: color .2s;
-        font-family: monospace;
-      }
-      .loop-close-btn:hover { color: #f0ece4; }
-      .loop-messages {
-        flex: 1; overflow-y: auto; padding: 16px 14px;
-        display: flex; flex-direction: column; gap: 12px;
-        scroll-behavior: smooth;
-      }
-      .loop-messages::-webkit-scrollbar { width: 3px; }
-      .loop-messages::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 2px; }
-      .loop-msg { display: flex; gap: 8px; align-items: flex-end; animation: loop-msg-in .25s ease; }
-      .loop-msg.user { flex-direction: row-reverse; }
-      .loop-msg-av {
-        width: 28px; height: 28px; border-radius: 50%;
-        display: flex; align-items: center; justify-content: center;
-        font-size: 10px; flex-shrink: 0; font-weight: 600;
-      }
-      .loop-msg-av.bot { background: rgba(200,255,0,0.12); border: 1px solid rgba(200,255,0,0.2); }
-      .loop-msg-av.bot svg { width: 13px; height: 13px; stroke: ${CFG.primaryColor}; fill: none; stroke-width: 2; }
-      .loop-msg-av.user { background: #222; border: 1px solid rgba(255,255,255,0.08); color: #7a756a; font-size: 9px; }
-      .loop-bubble {
-        max-width: 78%; padding: 10px 14px; border-radius: 16px;
-        font-size: 13.5px; line-height: 1.6; font-weight: 300;
-      }
-      .loop-msg.bot .loop-bubble {
-        background: #1c1c1c; border: 1px solid rgba(255,255,255,0.06);
-        border-bottom-left-radius: 4px; color: #e8e4dc;
-      }
-      .loop-msg.user .loop-bubble {
-        background: ${CFG.primaryColor}; color: #0a0a0a;
-        font-weight: 400; border-bottom-right-radius: 4px;
-      }
-      .loop-bubble strong { font-weight: 600; }
-      .loop-bubble a { color: ${CFG.primaryColor}; text-decoration: underline; }
-      .loop-msg.user .loop-bubble a { color: #0a0a0a; }
+      #loop-widget{--lw-accent:#c8ff00;--lw-bg:#0b0b0b;--lw-surface:#131313;--lw-card:#181818;--lw-line:rgba(255,255,255,.08);--lw-text:#f2efe8;--lw-muted:#8d887d;--lw-dim:#5c584f}
+      #loop-widget, #loop-widget *{box-sizing:border-box;margin:0;padding:0;font-family:'DM Sans',-apple-system,BlinkMacSystemFont,sans-serif}
+      #loop-widget button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+      #loop-widget svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+      #loop-widget :focus-visible{outline:2px solid var(--lw-accent);outline-offset:2px}
 
-      /* CTA cards inside bubble */
-      .loop-cta-card {
-        margin-top: 10px; background: rgba(200,255,0,0.08);
-        border: 1px solid rgba(200,255,0,0.2); border-radius: 10px;
-        padding: 10px 12px;
-      }
-      .loop-cta-card-title { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: ${CFG.primaryColor}; margin-bottom: 8px; font-weight: 500; }
-      .loop-cta-btns { display: flex; flex-direction: column; gap: 6px; }
-      .loop-cta-btn {
-        display: flex; align-items: center; gap: 8px;
-        background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 8px; padding: 8px 12px;
-        color: #f0ece4; font-size: 13px; font-weight: 400;
-        cursor: pointer; text-decoration: none; transition: background .15s, border-color .15s;
-      }
-      .loop-cta-btn:hover { background: ${CFG.primaryColor}; color: #0a0a0a; border-color: transparent; }
-      .loop-cta-btn.primary { background: ${CFG.primaryColor}; color: #0a0a0a; border-color: transparent; font-weight: 500; }
-      .loop-cta-btn.primary:hover { background: #d4ff1a; }
-      .loop-cta-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+      /* Launcher */
+      #loop-trigger{position:fixed;right:24px;bottom:24px;z-index:99999;height:52px;padding:0 20px 0 16px;border-radius:999px!important;
+        background:var(--lw-accent)!important;color:#0a0a0a!important;display:flex;align-items:center;gap:10px;
+        box-shadow:0 10px 30px rgba(200,255,0,.22),0 2px 8px rgba(0,0,0,.4);transition:transform .2s,box-shadow .2s;animation:lw-pop .35s ease-out}
+      #loop-trigger:hover{transform:translateY(-2px);box-shadow:0 14px 38px rgba(200,255,0,.3),0 2px 8px rgba(0,0,0,.4)}
+      #loop-trigger .lw-label{font-size:13px;font-weight:500;letter-spacing:.2px;white-space:nowrap}
+      #loop-trigger .lw-ico-close{display:none}
+      #loop-trigger.open{padding:0;width:52px;justify-content:center}
+      #loop-trigger.open .lw-label,#loop-trigger.open .lw-ico-chat{display:none}
+      #loop-trigger.open .lw-ico-close{display:block}
 
-      /* Quick replies */
-      .loop-qr {
-        padding: 0 14px 12px; display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0;
-      }
-      .loop-qr-btn {
-        background: transparent; border: 1px solid rgba(200,255,0,0.22);
-        color: ${CFG.primaryColor}; font-size: 12px; padding: 6px 12px;
-        border-radius: 20px; cursor: pointer; transition: background .15s; white-space: nowrap;
-        font-family: inherit;
-      }
-      .loop-qr-btn:hover { background: ${CFG.primaryColor}; color: #0a0a0a; }
+      /* Panel */
+      #loop-panel{position:fixed;right:24px;bottom:88px;z-index:99998;width:400px;height:min(640px,calc(100vh - 120px));
+        background:var(--lw-bg);border:1px solid var(--lw-line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;
+        box-shadow:0 30px 80px rgba(0,0,0,.65);transform-origin:bottom right;transition:opacity .22s ease,transform .22s ease}
+      #loop-panel.hidden{opacity:0;pointer-events:none;transform:translateY(12px) scale(.97);visibility:hidden;transition:opacity .22s,transform .22s,visibility 0s .22s}
 
-      /* Input area */
-      .loop-input-area {
-        padding: 12px 14px; background: #161616;
-        border-top: 1px solid rgba(255,255,255,0.07);
-        display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0;
-      }
-      .loop-input {
-        flex: 1; background: #1c1c1c; border: 1px solid rgba(255,255,255,0.08);
-        border-radius: 12px; padding: 10px 14px;
-        color: #f0ece4; font-size: 14px; font-family: inherit;
-        outline: none; resize: none; min-height: 42px; max-height: 100px;
-        line-height: 1.5; transition: border-color .2s; overflow-y: auto;
-      }
-      .loop-input:focus { border-color: rgba(200,255,0,0.35); }
-      .loop-input::placeholder { color: #3d3830; }
-      .loop-send {
-        width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0;
-        background: ${CFG.primaryColor}; border: none; cursor: pointer;
-        display: flex; align-items: center; justify-content: center;
-        transition: box-shadow .2s, transform .15s;
-      }
-      .loop-send:hover { box-shadow: 0 0 18px rgba(200,255,0,0.4); transform: translateY(-1px); }
-      .loop-send:disabled { opacity: .35; cursor: not-allowed; transform: none; box-shadow: none; }
-      .loop-send svg { width: 17px; height: 17px; stroke: #0a0a0a; fill: none; stroke-width: 2.5; }
+      .lw-head{display:flex;align-items:center;gap:12px;padding:16px 14px 16px 18px;border-bottom:1px solid var(--lw-line);background:var(--lw-surface)}
+      .lw-mark{width:36px;height:36px;border-radius:10px;background:#0a0a0a;border:1px solid rgba(200,255,0,.25);display:grid;place-items:center;position:relative;flex-shrink:0}
+      .lw-mark::after{content:'';width:9px;height:9px;border-radius:50%;background:var(--lw-accent);box-shadow:0 0 12px rgba(200,255,0,.6)}
+      .lw-title{flex:1;min-width:0}
+      .lw-name{font-family:'Bebas Neue','DM Sans',sans-serif;font-size:20px;letter-spacing:1.5px;color:var(--lw-text);line-height:1}
+      .lw-status{font-size:11.5px;color:var(--lw-muted);margin-top:4px;display:flex;align-items:center;gap:6px}
+      .lw-status::before{content:'';width:6px;height:6px;border-radius:50%;background:#22c55e}
+      .lw-hbtn{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--lw-muted);transition:background .15s,color .15s}
+      .lw-hbtn:hover{background:rgba(255,255,255,.06);color:var(--lw-text)}
+      .lw-hbtn.wa:hover{color:#25d366}
+
+      /* Messages */
+      .lw-body{flex:1;overflow-y:auto;padding:20px 16px 8px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth;overscroll-behavior:contain}
+      .lw-body::-webkit-scrollbar{width:4px}.lw-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:4px}
+      .lw-msg{display:flex;flex-direction:column;max-width:86%;animation:lw-in .22s ease-out}
+      .lw-msg.bot{align-self:flex-start}.lw-msg.user{align-self:flex-end}
+      .lw-bubble{padding:11px 14px;border-radius:14px;font-size:14px;line-height:1.6;word-wrap:break-word}
+      .lw-msg.bot .lw-bubble{background:var(--lw-card);border:1px solid var(--lw-line);color:var(--lw-text);border-top-left-radius:4px}
+      .lw-msg.user .lw-bubble{background:var(--lw-accent);color:#0a0a0a;border-top-right-radius:4px}
+      .lw-bubble p+p{margin-top:8px}
+      .lw-bubble ul{margin:6px 0 2px 18px}.lw-bubble li{margin:2px 0}
+      .lw-bubble strong{font-weight:600}
+      .lw-bubble a{color:var(--lw-accent);text-underline-offset:2px}
+      .lw-msg.user .lw-bubble a{color:#0a0a0a}
+
+      /* Welcome topics */
+      .lw-topics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+      .lw-topic{text-align:left;padding:12px;border-radius:12px;border:1px solid var(--lw-line)!important;background:var(--lw-surface)!important;
+        font-size:13px;color:var(--lw-text)!important;line-height:1.35;transition:border-color .15s,background .15s}
+      .lw-topic:hover{border-color:rgba(200,255,0,.45)!important;background:#161a0c!important}
+      .lw-kicker{font-size:10.5px;letter-spacing:2px;text-transform:uppercase;color:var(--lw-dim);margin:6px 2px 2px}
+
+      /* CTA */
+      .lw-cta{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+      .lw-cta a{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;font-size:13px;font-weight:500;text-decoration:none;transition:filter .15s,background .15s}
+      .lw-cta a.primary{background:var(--lw-accent);color:#0a0a0a}
+      .lw-cta a.primary:hover{filter:brightness(1.07)}
+      .lw-cta a.ghost{border:1px solid var(--lw-line);color:var(--lw-text)}
+      .lw-cta a.ghost:hover{background:rgba(255,255,255,.05)}
+      .lw-cta svg{width:16px;height:16px}
 
       /* Typing */
-      .loop-typing { display: flex; gap: 4px; align-items: center; padding: 3px 0; }
-      .loop-typing span {
-        width: 6px; height: 6px; border-radius: 50%; background: #3d3830;
-        animation: loop-bounce 1.2s ease infinite;
-      }
-      .loop-typing span:nth-child(2) { animation-delay: .18s; }
-      .loop-typing span:nth-child(3) { animation-delay: .36s; }
+      .lw-typing{display:flex;gap:4px;padding:4px 2px}
+      .lw-typing span{width:6px;height:6px;border-radius:50%;background:var(--lw-muted);animation:lw-dot 1.2s infinite ease-in-out}
+      .lw-typing span:nth-child(2){animation-delay:.15s}.lw-typing span:nth-child(3){animation-delay:.3s}
 
-      @keyframes loop-pop { from{transform:scale(0);opacity:0} to{transform:scale(1);opacity:1} }
-      @keyframes loop-msg-in { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
-      @keyframes loop-bounce { 0%,80%,100%{opacity:.3;transform:scale(.7)} 40%{opacity:1;transform:scale(1)} }
-      @keyframes loop-pulse-badge { 0%,100%{transform:scale(1)} 50%{transform:scale(1.15)} }
+      /* Quick replies */
+      .lw-qr{display:flex;gap:6px;padding:8px 16px 10px;overflow-x:auto;scrollbar-width:none}
+      .lw-qr::-webkit-scrollbar{display:none}
+      .lw-qr:empty{display:none}
+      .lw-chip{flex-shrink:0;padding:7px 12px;border-radius:999px;border:1px solid rgba(200,255,0,.28)!important;color:var(--lw-accent)!important;font-size:12.5px;white-space:nowrap;transition:background .15s,color .15s}
+      .lw-chip:hover{background:var(--lw-accent)!important;color:#0a0a0a!important}
 
-      @media(max-width: 480px) {
-        #loop-panel { width: calc(100vw - 24px); right: 12px; bottom: 80px; height: 520px; }
-        #loop-trigger { bottom: 16px; right: 16px; width: 54px; height: 54px; }
+      /* Composer */
+      .lw-foot{padding:10px 14px 12px;border-top:1px solid var(--lw-line);background:var(--lw-surface)}
+      .lw-composer{display:flex;align-items:flex-end;gap:8px;background:var(--lw-bg);border:1px solid var(--lw-line);border-radius:14px;padding:6px 6px 6px 14px;transition:border-color .15s}
+      .lw-composer:focus-within{border-color:rgba(200,255,0,.45)}
+      #loop-input{flex:1;background:transparent;border:0;outline:0;resize:none;color:var(--lw-text);font-size:14px;line-height:1.5;padding:7px 0;max-height:120px;min-height:22px}
+      #loop-input::placeholder{color:var(--lw-dim)}
+      #loop-send{width:38px;height:38px;border-radius:10px!important;background:var(--lw-accent)!important;color:#0a0a0a!important;display:grid;place-items:center;transition:opacity .15s,transform .15s}
+      #loop-send:disabled{opacity:.3;cursor:not-allowed}
+      #loop-send:not(:disabled):hover{transform:translateX(1px)}
+      .lw-note{font-size:11px;color:var(--lw-dim);text-align:center;margin-top:8px}
+
+      @keyframes lw-pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+      @keyframes lw-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+      @keyframes lw-dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+
+      @media (max-width:600px){
+        #loop-trigger{right:16px;bottom:calc(16px + env(safe-area-inset-bottom));padding:0;width:56px;height:56px;justify-content:center}
+        #loop-trigger .lw-label{display:none}
+        #loop-panel{inset:0;width:100%;height:100%;height:100dvh;border-radius:0;border:0}
+        #loop-widget.is-open #loop-trigger{display:none}
+        .lw-foot{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+        #loop-input{font-size:16px}
+        .lw-msg{max-width:90%}
       }
+      @media (prefers-reduced-motion:reduce){#loop-widget *{animation:none!important;transition:none!important}}
     `;
     document.head.appendChild(style);
   }
@@ -211,372 +158,332 @@
     const wrap = document.createElement('div');
     wrap.id = 'loop-widget';
     wrap.innerHTML = `
-      <!-- FLOATING BUTTON -->
-      <button id="loop-trigger" aria-label="LOOP Asistan" onclick="window.loopWidget.toggle()">
-        <svg class="icon-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-        <svg class="icon-close" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        <div id="loop-badge">1</div>
+      <button id="loop-trigger" type="button" aria-label="LOOP Asistan'ı aç" aria-expanded="false" aria-controls="loop-panel">
+        ${svg('chat', 'class="lw-ico-chat"')}${svg('close', 'class="lw-ico-close"')}
+        <span class="lw-label">LOOP'a sor</span>
       </button>
 
-      <!-- CHAT PANEL -->
-      <div id="loop-panel" class="hidden" role="dialog" aria-label="LOOP AI Asistan">
-        <div class="loop-header">
-          <div class="loop-avatar">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>
-            <div class="loop-status-dot"></div>
+      <div id="loop-panel" class="hidden" role="dialog" aria-modal="false" aria-labelledby="lw-name">
+        <div class="lw-head">
+          <div class="lw-mark" aria-hidden="true"></div>
+          <div class="lw-title">
+            <div class="lw-name" id="lw-name">LOOP Asistan</div>
+            <div class="lw-status">Çevrimiçi · Genellikle saniyeler içinde yanıtlar</div>
           </div>
-          <div class="loop-header-text">
-            <div class="loop-name">LOOP Asistan</div>
-            <div class="loop-online">Aktif · Genellikle anında yanıtlar</div>
-          </div>
-          <button class="loop-close-btn" onclick="window.loopWidget.toggle()" aria-label="Kapat">×</button>
+          <a class="lw-hbtn wa" href="${WA_URL}" target="_blank" rel="noopener" aria-label="WhatsApp'tan yazın" title="WhatsApp">${svg('wa')}</a>
+          <button class="lw-hbtn" type="button" id="lw-reset" aria-label="Yeni sohbet" title="Yeni sohbet">${svg('reset')}</button>
+          <button class="lw-hbtn" type="button" id="lw-close" aria-label="Kapat" title="Kapat">${svg('close')}</button>
         </div>
 
-        <div class="loop-messages" id="loop-messages"></div>
-        <div class="loop-qr" id="loop-qr"></div>
+        <div class="lw-body" id="loop-messages" aria-live="polite"></div>
+        <div class="lw-qr" id="loop-qr"></div>
 
-        <div class="loop-input-area">
-          <textarea id="loop-input" class="loop-input" placeholder="Mesajınızı yazın…" rows="1" aria-label="Mesaj yaz"></textarea>
-          <button id="loop-send" class="loop-send" aria-label="Gönder">
-            <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-          </button>
+        <div class="lw-foot">
+          <div class="lw-composer">
+            <textarea id="loop-input" rows="1" placeholder="Mesajınızı yazın…" aria-label="Mesajınız" maxlength="2000"></textarea>
+            <button id="loop-send" type="button" aria-label="Gönder" disabled>${svg('send')}</button>
+          </div>
+          <div class="lw-note">AI asistan · Projeye özel teklif için ücretsiz ön görüşme</div>
         </div>
       </div>
     `;
     document.body.appendChild(wrap);
   }
 
-  // ─── RENDER MESSAGE ──────────────────────────────────────
-  function renderMsg(role, content, ctaData) {
-    const container = document.getElementById('loop-messages');
-    const wrap = document.createElement('div');
-    wrap.className = `loop-msg ${role === 'user' ? 'user' : 'bot'}`;
-
-    const av = document.createElement('div');
-    av.className = `loop-msg-av ${role === 'user' ? 'user' : 'bot'}`;
-    av.innerHTML = role === 'user'
-      ? 'Siz'
-      : `<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>`;
-
-    const bubble = document.createElement('div');
-    bubble.className = 'loop-bubble';
-    bubble.innerHTML = formatText(content);
-
-    // Append CTA card if provided
-    if (ctaData) {
-      bubble.appendChild(buildCTA(ctaData));
-    }
-
-    wrap.appendChild(av);
-    wrap.appendChild(bubble);
-    container.appendChild(wrap);
-    container.scrollTop = container.scrollHeight;
+  // ─── SAFE TEXT FORMATTING ───────────────────────────────
+  function escapeHtml(t) {
+    return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
-
-  // ─── FORMAT TEXT ─────────────────────────────────────────
-  function formatText(t) {
+  function inline(t) {
     return t
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.*?)\*/g, '<em>$1</em>')
-      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
-      .replace(/\n\n/g, '</p><p style="margin-top:6px">')
-      .replace(/\n/g, '<br>');
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>')
+      .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   }
-
-  // ─── CTA CARD ────────────────────────────────────────────
-  function buildCTA(data) {
-    const card = document.createElement('div');
-    card.className = 'loop-cta-card';
-    card.innerHTML = `<div class="loop-cta-card-title">${data.title}</div><div class="loop-cta-btns"></div>`;
-    const btns = card.querySelector('.loop-cta-btns');
-    data.buttons.forEach(b => {
-      const el = document.createElement('a');
-      el.className = `loop-cta-btn ${b.primary ? 'primary' : ''}`;
-      el.href = b.href;
-      if (b.href === CFG.contactUrl) {
-        el.addEventListener('click', event => {
-          event.preventDefault();
-          const contact = document.getElementById('contact');
-          if (!contact) return;
-          if (isOpen) toggle();
-          requestAnimationFrame(() => contact.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-        });
-      } else if (b.href.startsWith('http')) {
-        el.target = '_blank';
-        el.rel = 'noopener';
+  function formatText(raw) {
+    const blocks = escapeHtml(raw).trim().split(/\n{2,}/);
+    return blocks.map(block => {
+      const lines = block.split('\n');
+      if (lines.every(l => /^\s*([-•*]|\d+[.)])\s+/.test(l))) {
+        return '<ul>' + lines.map(l => `<li>${inline(l.replace(/^\s*([-•*]|\d+[.)])\s+/, ''))}</li>`).join('') + '</ul>';
       }
-      el.innerHTML = `${b.icon ? `<svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round">${b.icon}</svg>` : ''}${b.label}`;
-      btns.appendChild(el);
-    });
-    return card;
+      return `<p>${lines.map(inline).join('<br>')}</p>`;
+    }).join('');
   }
 
-  // ─── TYPING INDICATOR ───────────────────────────────────
+  // ─── RENDER ─────────────────────────────────────────────
+  const $ = id => document.getElementById(id);
+  function scrollDown() { const c = $('loop-messages'); c.scrollTop = c.scrollHeight; }
+
+  function renderMsg(role, content, cta) {
+    const wrap = document.createElement('div');
+    wrap.className = `lw-msg ${role === 'user' ? 'user' : 'bot'}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'lw-bubble';
+    bubble.innerHTML = formatText(content);
+    wrap.appendChild(bubble);
+    if (cta) wrap.appendChild(buildCTA(cta));
+    $('loop-messages').appendChild(wrap);
+    scrollDown();
+  }
+
+  function renderTopics() {
+    const box = document.createElement('div');
+    box.className = 'lw-msg bot';
+    box.style.maxWidth = '100%';
+    box.style.alignSelf = 'stretch';
+    box.innerHTML = '<div class="lw-kicker">Hızlı başlayın</div><div class="lw-topics"></div>';
+    const grid = box.querySelector('.lw-topics');
+    CFG.topics.forEach(t => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lw-topic';
+      b.textContent = t.label;
+      b.addEventListener('click', () => { box.remove(); send(t.q); });
+      grid.appendChild(b);
+    });
+    $('loop-messages').appendChild(box);
+  }
+
+  function buildCTA(data) {
+    const row = document.createElement('div');
+    row.className = 'lw-cta';
+    data.buttons.forEach(b => {
+      const a = document.createElement('a');
+      a.className = b.primary ? 'primary' : 'ghost';
+      a.href = b.href;
+      a.innerHTML = `${svg(b.icon)}<span>${escapeHtml(b.label)}</span>`;
+      if (b.href === CFG.contactUrl) {
+        a.addEventListener('click', e => {
+          e.preventDefault();
+          const contact = document.getElementById('contact');
+          if (isOpen) toggle();
+          if (contact) requestAnimationFrame(() => contact.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        });
+      } else {
+        a.target = '_blank';
+        a.rel = 'noopener';
+      }
+      row.appendChild(a);
+    });
+    return row;
+  }
+
+  const CONTACT_CTA = {
+    buttons: [
+      { label: 'Ücretsiz ön görüşme', href: '#contact', icon: 'form', primary: true },
+      { label: 'WhatsApp', href: WA_URL, icon: 'wa', primary: false },
+    ],
+  };
+
   let typingEl = null;
   function showTyping() {
     if (typingEl) return;
-    const container = document.getElementById('loop-messages');
     typingEl = document.createElement('div');
-    typingEl.className = 'loop-msg bot';
-    typingEl.innerHTML = `
-      <div class="loop-msg-av bot"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg></div>
-      <div class="loop-bubble"><div class="loop-typing"><span></span><span></span><span></span></div></div>`;
-    container.appendChild(typingEl);
-    container.scrollTop = container.scrollHeight;
+    typingEl.className = 'lw-msg bot';
+    typingEl.setAttribute('aria-label', 'Yazıyor');
+    typingEl.innerHTML = '<div class="lw-bubble"><div class="lw-typing"><span></span><span></span><span></span></div></div>';
+    $('loop-messages').appendChild(typingEl);
+    scrollDown();
   }
-  function hideTyping() {
-    if (typingEl) { typingEl.remove(); typingEl = null; }
-  }
+  function hideTyping() { if (typingEl) { typingEl.remove(); typingEl = null; } }
 
-  // ─── QUICK REPLIES ───────────────────────────────────────
   function setQR(items) {
-    const el = document.getElementById('loop-qr');
+    const el = $('loop-qr');
     el.innerHTML = '';
     items.forEach(item => {
       const btn = document.createElement('button');
-      btn.className = 'loop-qr-btn';
+      btn.type = 'button';
+      btn.className = 'lw-chip';
       btn.textContent = item;
-      btn.onclick = () => {
-        document.getElementById('loop-input').value = item.replace(/^[^\s]+\s/, '');
-        send();
-      };
+      btn.addEventListener('click', () => {
+        if (item === 'Yeni sohbet') return resetChat();
+        send(item);
+      });
       el.appendChild(btn);
     });
   }
 
-  // ─── DETECT CONTACT INTENT ───────────────────────────────
-  function detectContactCTA(userMsg, botReply) {
-    const combined = (userMsg + ' ' + botReply).toLowerCase();
-    const wantContact =
-      combined.includes('randevu') || combined.includes('görüşme') ||
-      combined.includes('başvur') || combined.includes('sipariş') ||
-      combined.includes('form') || combined.includes('iletişim') ||
-      combined.includes('nasıl başlarım') || combined.includes('almak istiyorum') ||
-      combined.includes('ne yapmalıyım') || combined.includes('başlamak');
-
-    if (!wantContact) return null;
-
-    const waUrl = `https://wa.me/${CFG.whatsapp.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(CFG.whatsappMsg)}`;
-
-    return {
-      title: 'Hemen başlayalım',
-      buttons: [
-        {
-          label: 'Formu doldur — Ücretsiz danışma',
-          href: CFG.contactUrl,
-          icon: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
-          primary: true
-        },
-        {
-          label: 'WhatsApp\'tan yaz',
-          href: waUrl,
-          icon: '<path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/>',
-          primary: false
-        }
-      ]
-    };
+  // ─── INTENT HELPERS ─────────────────────────────────────
+  function wantsContact(userMsg, botReply) {
+    const s = (userMsg + ' ' + botReply).toLocaleLowerCase('tr-TR');
+    return ['randevu', 'görüşme', 'başvur', 'form', 'iletişim', 'nasıl başlarım', 'almak istiyorum', 'ne yapmalıyım', 'başlamak', 'teklif', 'fiyat']
+      .some(k => s.includes(k));
   }
 
-  // ─── SMART FOLLOW-UPS ────────────────────────────────────
   function getFollowUps(userMsg, botReply) {
-    const s = (userMsg + ' ' + botReply).toLowerCase();
-    if (s.includes('shopify') || s.includes('mağaza') || s.includes('e-ticaret'))
-      return ['💰 Shopify fiyatı?', '📅 Ücretsiz danışma', '⏱️ Kaç günde teslim?'];
-    if (s.includes('reklam') || s.includes('meta') || s.includes('roas') || s.includes('kampanya'))
-      return ['💸 Min. reklam bütçesi?', '📊 ROAS garantisi var mı?', '📅 Danışma al'];
-    if (s.includes('web') || s.includes('site') || s.includes('kurumsal') || s.includes('sayfa'))
-      return ['💻 Pro farkı nedir?', '📅 Danışma randevusu', '💡 Örnekler var mı?'];
-    if (s.includes('ai') || s.includes('chatbot') || s.includes('yapay zeka') || s.includes('asistan') || s.includes('randevu'))
-      return ['🔧 Nasıl entegre edilir?', '💰 Projeme özel fiyat?', '📅 Ön görüşme al'];
-    if (s.includes('uluslararası') || s.includes('abd') || s.includes('global') || s.includes('mercury'))
-      return ['🌍 Kaç günde tamamlanır?', '📋 Gerekli belgeler?', '📅 Danışma al'];
-    if (s.includes('fiyat') || s.includes('ücret') || s.includes('maliyet') || s.includes('para'))
-      return ['🛍️ Shopify kurulumu', '🔄 Shopify geçişi', '📞 Özel teklif'];
-    return ['📅 Ücretsiz danışma', '💬 WhatsApp\'tan yaz', '❓ Başka sorum var'];
+    const s = (userMsg + ' ' + botReply).toLocaleLowerCase('tr-TR');
+    if (s.includes('mentör')) return ['Mentörlük kimler için?', 'Görüşmeler nasıl yapılıyor?', 'Ön görüşme al'];
+    if (s.includes('reklam') || s.includes('meta') || s.includes('roas')) return ['Minimum reklam bütçesi?', 'Raporlama nasıl?', 'Ön görüşme al'];
+    if (s.includes('geçiş') || s.includes('taşı')) return ['Verilerim kaybolur mu?', 'SEO etkilenir mi?', 'Ön görüşme al'];
+    if (s.includes('shopify') || s.includes('mağaza') || s.includes('e-ticaret')) return ['Kaç günde teslim?', 'Neler dahil?', 'Ön görüşme al'];
+    if (s.includes('kurumsal') || s.includes('web site')) return ['Örnek çalışmalar', 'Kaç günde teslim?', 'Ön görüşme al'];
+    if (s.includes('ai') || s.includes('otomasyon') || s.includes('asistan') || s.includes('randevu')) return ['Neleri otomatikleştirebilirim?', 'Nasıl kurulur?', 'Ön görüşme al'];
+    if (s.includes('abd') || s.includes('global') || s.includes('llc')) return ['Süreç ne kadar sürer?', 'Gerekli belgeler?', 'Ön görüşme al'];
+    return ['Ön görüşme al', 'WhatsApp numaranız?'];
   }
 
-  // ─── DIRECT CONTACT ANSWER ───────────────────────────────
   function getDirectContactAnswer(message) {
-    const normalized = message.toLocaleLowerCase('tr-TR');
-    const asksForNumber =
-      (normalized.includes('whatsapp') || normalized.includes('telefon') || normalized.includes('numara')) &&
-      (normalized.includes('ne') || normalized.includes('nedir') || normalized.includes('kaç') ||
-       normalized.includes('ver') || normalized.includes('yaz') || normalized.includes('ulaş'));
-
+    const s = message.toLocaleLowerCase('tr-TR');
+    const asksForNumber = (s.includes('whatsapp') || s.includes('telefon') || s.includes('numara')) &&
+      ['ne', 'nedir', 'kaç', 'ver', 'yaz', 'ulaş'].some(k => s.includes(k));
     if (!asksForNumber) return null;
-
     return {
-      reply: 'Loop Agency WhatsApp numaramız: **+90 530 143 15 64**',
-      cta: {
-        title: 'WhatsApp üzerinden ulaşın',
-        buttons: [{
-          label: 'WhatsApp\'tan yaz',
-          href: `https://wa.me/${CFG.whatsapp.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(CFG.whatsappMsg)}`,
-          icon: '<path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/>',
-          primary: true
-        }]
-      }
+      reply: 'WhatsApp numaramız: **+90 530 143 15 64**',
+      cta: { buttons: [{ label: "WhatsApp'tan yaz", href: WA_URL, icon: 'wa', primary: true }] },
     };
   }
 
-  // ─── SEND MESSAGE ────────────────────────────────────────
-  async function send() {
+  function save() {
+    try { localStorage.setItem(CFG.storageKey, JSON.stringify(history.slice(-20))); } catch (e) {}
+  }
+
+  // ─── SEND ───────────────────────────────────────────────
+  async function send(preset) {
     if (isTyping) return;
-    const inputEl = document.getElementById('loop-input');
-    const sendBtn = document.getElementById('loop-send');
-    const text = inputEl.value.trim();
+    const inputEl = $('loop-input');
+    const text = (typeof preset === 'string' ? preset : inputEl.value).trim();
     if (!text) return;
 
     inputEl.value = '';
-    inputEl.style.height = 'auto';
-    document.getElementById('loop-qr').innerHTML = '';
+    autosize();
+    $('loop-qr').innerHTML = '';
+    const topics = document.querySelector('#loop-messages .lw-topics');
+    if (topics) topics.closest('.lw-msg').remove();
 
     renderMsg('user', text);
     history.push({ role: 'user', content: text });
 
-    const directContact = getDirectContactAnswer(text);
-    if (directContact) {
-      renderMsg('bot', directContact.reply, directContact.cta);
-      history.push({ role: 'assistant', content: directContact.reply });
-      try { localStorage.setItem(CFG.storageKey, JSON.stringify(history.slice(-20))); } catch(e) {}
-      setQR(['❓ Başka sorum var']);
+    const direct = getDirectContactAnswer(text);
+    if (direct) {
+      renderMsg('bot', direct.reply, direct.cta);
+      history.push({ role: 'assistant', content: direct.reply });
+      save();
+      setQR(['Başka bir sorum var']);
       return;
     }
 
     isTyping = true;
-    sendBtn.disabled = true;
+    updateSendState();
     showTyping();
-
-    // Build messages for API (exclude first system greeting from history)
-    const apiMessages = history.map(m => ({ role: m.role, content: m.content }));
 
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ messages: apiMessages })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history.map(m => ({ role: m.role, content: m.content })) }),
       });
-
-      const data = await res.json();
+      const data = await res.json().catch(() => ({ error: { type: 'server_error' } }));
       hideTyping();
 
-      if (data.error) {
+      if (!res.ok || data.error) {
         const errMap = {
-          'authentication_error': 'API anahtarı hatalı. Lütfen bizimle iletişime geçin.',
-          'overloaded_error': 'Şu an yoğunluk var. Lütfen birkaç saniye bekleyin.',
-          'rate_limit_error': 'Kısa sürede çok fazla mesaj gönderildi. Birkaç dakika sonra tekrar deneyin veya WhatsApp\'tan yazın.',
+          overloaded_error: 'Şu an yoğunluk var. Birkaç saniye sonra tekrar deneyin.',
+          rate_limit_error: "Kısa sürede çok fazla mesaj gönderildi. Birkaç dakika sonra tekrar deneyin ya da WhatsApp'tan yazın.",
         };
-        renderMsg('bot', errMap[data.error.type] || 'Bir hata oluştu, lütfen tekrar deneyin.');
-        fallbackCTA();
+        const type = data.error && data.error.type;
+        renderMsg('bot', errMap[type] || 'Şu an yanıt veremiyorum. Size doğrudan ulaşalım:', CONTACT_CTA);
         return;
       }
 
-      const reply = data.content?.[0]?.text || 'Üzgünüm, bir sorun oluştu.';
+      const reply = (data.content && data.content[0] && data.content[0].text) || 'Üzgünüm, bir sorun oluştu.';
       history.push({ role: 'assistant', content: reply });
-
-      const cta = detectContactCTA(text, reply);
-      renderMsg('bot', reply, cta);
-
-      // Save to localStorage
-      try { localStorage.setItem(CFG.storageKey, JSON.stringify(history.slice(-20))); } catch(e) {}
-
-      setTimeout(() => setQR(getFollowUps(text, reply)), 350);
-
+      renderMsg('bot', reply, wantsContact(text, reply) ? CONTACT_CTA : null);
+      save();
+      setTimeout(() => setQR(getFollowUps(text, reply)), 250);
     } catch (err) {
       hideTyping();
-      fallbackCTA();
+      renderMsg('bot', 'Bağlantı kurulamadı. Size doğrudan ulaşalım:', CONTACT_CTA);
+    } finally {
+      isTyping = false;
+      updateSendState();
+      if (isOpen && window.matchMedia('(min-width:601px)').matches) inputEl.focus();
     }
-
-    isTyping = false;
-    sendBtn.disabled = false;
-    document.getElementById('loop-input').focus();
   }
 
-  function fallbackCTA() {
-    const waUrl = `https://wa.me/${CFG.whatsapp.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(CFG.whatsappMsg)}`;
-    renderMsg('bot', 'Şu an yanıt veremiyorum. Hemen iletişime geçelim:', {
-      title: 'Size ulaşalım',
-      buttons: [
-        { label: 'Formu doldur — Ücretsiz danışma', href: CFG.contactUrl, icon: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>', primary: true },
-        { label: 'WhatsApp\'tan yaz', href: waUrl, icon: '<path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/>', primary: false }
-      ]
-    });
+  // ─── UI HELPERS ─────────────────────────────────────────
+  function autosize() {
+    const el = $('loop-input');
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+    updateSendState();
+  }
+  function updateSendState() {
+    $('loop-send').disabled = isTyping || !$('loop-input').value.trim();
   }
 
-  // ─── INIT ────────────────────────────────────────────────
+  function startFresh() {
+    $('loop-messages').innerHTML = '';
+    renderMsg('bot', CFG.greeting);
+    history = [{ role: 'assistant', content: CFG.greeting }];
+    renderTopics();
+    setQR([]);
+  }
+
+  function resetChat() {
+    if (isTyping) return;
+    try { localStorage.removeItem(CFG.storageKey); } catch (e) {}
+    startFresh();
+    $('loop-input').focus();
+  }
+
+  function toggle(force) {
+    isOpen = typeof force === 'boolean' ? force : !isOpen;
+    const panel = $('loop-panel');
+    const trigger = $('loop-trigger');
+    panel.classList.toggle('hidden', !isOpen);
+    trigger.classList.toggle('open', isOpen);
+    trigger.setAttribute('aria-expanded', String(isOpen));
+    trigger.setAttribute('aria-label', isOpen ? "LOOP Asistan'ı kapat" : "LOOP Asistan'ı aç");
+    $('loop-widget').classList.toggle('is-open', isOpen);
+    if (isOpen) {
+      lastFocus = document.activeElement;
+      scrollDown();
+      if (window.matchMedia('(min-width:601px)').matches) setTimeout(() => $('loop-input').focus(), 150);
+    } else if (lastFocus && typeof lastFocus.focus === 'function') {
+      lastFocus.focus();
+    }
+  }
+
+  // ─── INIT ───────────────────────────────────────────────
   function init() {
     if (initialized) return;
     initialized = true;
-
     injectStyles();
     buildWidget();
 
-    const inputEl = document.getElementById('loop-input');
-    const sendBtn = document.getElementById('loop-send');
-
-    // Auto-resize textarea
-    inputEl.addEventListener('input', () => {
-      inputEl.style.height = 'auto';
-      inputEl.style.height = Math.min(inputEl.scrollHeight, 100) + 'px';
-    });
-
-    // Enter to send
+    const inputEl = $('loop-input');
+    inputEl.addEventListener('input', autosize);
     inputEl.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     });
+    $('loop-send').addEventListener('click', () => send());
+    $('loop-trigger').addEventListener('click', () => toggle());
+    $('lw-close').addEventListener('click', () => toggle(false));
+    $('lw-reset').addEventListener('click', resetChat);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen) toggle(false); });
 
-    sendBtn.addEventListener('click', send);
-
-    // Restore history
     try {
       const saved = JSON.parse(localStorage.getItem(CFG.storageKey) || '[]');
-      if (saved.length > 0) {
-        history = saved;
-        saved.forEach(m => renderMsg(m.role, m.content));
-        setQR(['📅 Ücretsiz danışma', '💬 Başka sorum var', '🔄 Yeni sohbet']);
+      if (Array.isArray(saved) && saved.length > 1) {
+        history = saved.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+        history.forEach(m => renderMsg(m.role, m.content));
+        setQR(['Ön görüşme al', 'Yeni sohbet']);
         return;
       }
-    } catch(e) {}
-
-    // Fresh start
-    renderMsg('bot', CFG.greeting);
-    history.push({ role: 'assistant', content: CFG.greeting });
-    setQR(['🤖 Müşteri & randevu sistemi', '🛍️ Shopify kurulumu', '🔄 Shopify geçişi', '💻 Kurumsal web sitesi', '📈 Büyüme partnerliği']);
+    } catch (e) {}
+    startFresh();
   }
 
-  // ─── TOGGLE ──────────────────────────────────────────────
-  function toggle() {
-    isOpen = !isOpen;
-    document.getElementById('loop-panel').classList.toggle('hidden', !isOpen);
-    document.getElementById('loop-trigger').classList.toggle('open', isOpen);
-    const badge = document.getElementById('loop-badge');
-    if (badge) badge.style.display = 'none';
-    if (isOpen) setTimeout(() => document.getElementById('loop-input').focus(), 200);
-  }
+  // ─── PUBLIC API (index.html'deki "Fiyat Al" butonları kullanır) ──
+  window.loopWidget = {
+    toggle,
+    open: () => toggle(true),
+    send,
+    ask: q => { toggle(true); send(q); },
+    resetChat,
+  };
 
-  // ─── PUBLIC API ──────────────────────────────────────────
-  window.loopWidget = { toggle, send, resetChat() {
-    history = [];
-    try { localStorage.removeItem(CFG.storageKey); } catch(e){}
-    document.getElementById('loop-messages').innerHTML = '';
-    document.getElementById('loop-qr').innerHTML = '';
-    renderMsg('bot', CFG.greeting);
-    history.push({ role: 'assistant', content: CFG.greeting });
-    setQR(['🤖 Müşteri & randevu sistemi', '🛍️ Shopify kurulumu', '🔄 Shopify geçişi', '💻 Kurumsal web sitesi', '📈 Büyüme partnerliği']);
-  }};
-
-  // ─── BOOT ────────────────────────────────────────────────
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
-
-  // Auto-open after delay if configured
-  if (CFG.openDelay > 0) {
-    setTimeout(() => { if (!isOpen) toggle(); }, CFG.openDelay);
-  }
-
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();
