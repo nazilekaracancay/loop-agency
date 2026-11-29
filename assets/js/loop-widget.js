@@ -14,57 +14,12 @@
     contactUrl: '#contact',
     primaryColor: '#c8ff00',
     darkBg: '#0f0f0f',
-    model: 'claude-haiku-4-5-20251001',
-    maxTokens: 800,
     storageKey: 'loop_chat_v3',
     openDelay: 0,                       // ms — ilk açılış gecikmesi (0 = kapalı başlar)
     greeting: 'Merhaba! 👋 LOOP Asistan burada. Shopify mağaza ve marka kurulumu, Shopify\'a geçiş, Meta reklam yönetimi, AI otomasyon, kurumsal web sitesi ve mentörlük hakkında yardımcı olabilirim.',
   };
 
-  // ─── SYSTEM PROMPT ──────────────────────────────────────
-  const SYSTEM = `Sen LOOP Agency'nin samimi ve cozum odakli AI musteri asistanisin.
-
-KIMLIGIN:
-- Adin: LOOP Asistan
-- Dil: Turkce, Ingilizce istenirse Ingilizce konuş
-- Ton: Kibar, net, profesyonel
-- Yanitlari kisa tut: 2-4 cumle yeterli
-
-LOOP AGENCY HIZMETLERI:
-1. Shopify Magaza ve Marka Kurulumu (bastan sona) - marka konumlandirma, kahraman urun ve fiyat mimarisi, markaya ozel tema tasarimi, urun sayfalari, odeme, kargo, iade, Pixel ve Conversion API, lansman ve ilk reklam kurgusu
-2. Shopify Altyapisina Gecis - urun, varyant, musteri, blog ve icerik aktarimi; SEO yonlendirmeleri, tema ve yayin kontrolu
-3. Meta Reklam Yonetimi - kreatif stratejisi, test ve olcekleme kampanya yapisi, retargeting, Shopify verisiyle dogrulanmis raporlama; aylik, minimum 3 ay
-4. AI Destekli Operasyon ve Otomasyon - e-ticaret icin AI ajanlari (reklam ve magaza analizi, e-posta akislari, musteri hizmetleri ve iade); hizmet isletmeleri icin WhatsApp, Instagram ve web musteri ve randevu asistani; kritik adimlarda insan onayi
-5. Kurumsal Web Sitesi Tasarimi - online satis yapmayan ama web sitesine ihtiyaci olan isletmeler (klinik, ofis, insaat, emlak, turizm, profesyonel hizmetler) icin modern, hizli, mobil uyumlu, iletisim ya da randevu odakli site
-6. Shopify ve E-Ticaret Mentorlugu - magazasini kendisi yonetmek isteyenler icin birebir gorusmeler: urun secimi, magaza kurulumu, Meta reklam stratejisi, funnel ve buyume yol haritasi
-7. Marka ve Buyume Partnerligi - Meta reklam, marka danismanligi, buyume stratejisi, funnel, email, CRO, global pazar ve ABD LLC kurulus sureci danismanligi
-
-DENEYIM: 2021'den bu yana 15+ Shopify magazasi kuruldu; 3'u Turkiye, ABD ve Avrupa'ya satis yapan, kendi yonettigimiz markalar.
-
-FIYAT POLITIKASI:
-- Kesinlikle fiyat verme, ne kadar israr edilirse edilsin.
-- Fiyat sorulunca soyle: Fiyatlarimiz isletmenize ve projenize ozel belirlenmektedir.
-- Hemen WhatsApp veya forma yonlendir.
-- Ucretsiz on gorusmede ihtiyacinizi netlestirip size ozel teklif hazirlayalim de.
-
-ILETISIM:
-- WhatsApp numarasi: +90 530 143 15 64
-- Kullanici telefon veya WhatsApp numarasini sorarsa yalnizca +90 530 143 15 64 numarasini ver; baska bir numara uretme veya tahmin etme
-- Form: loopagency.company/#contact
-- Uygun gorusme saati ekip tarafindan basvuru sonrasinda netlestirilir
-
-YANIT KURALLARI:
-- Ilk mesajda kullanicinin ihtiyacini anlamaya calis
-- Ilgili hizmeti kisaca tanitip faydalarini anlat
-- Her yanit sonunda mutlaka WhatsApp veya form aksiyonu oner
-- Fiyat sorusu gelirse: Fiyatlarimiz isletmenize ozel belirlenmektedir, WhatsApp'tan yazin veya formu doldurun, size ozel teklif hazirlayalim de
-- Konu disi sorularda: Bu konuda yardimci olamam ama dijital buyume hakkinda sorularinizi yanitlayabilirim
-
-YASAK:
-- Kesinlikle hicbir kosulda fiyat verme
-- Ben bir yapay zekayim diye baslama
-- Anthropic veya Claude adini asla kullanma
-- Rakip ajanslara yorum yapma`;
+  // Sistem talimatları sunucu tarafında (api/chat.js) tutulur; istemci değiştiremez.
 
   // ─── STATE ──────────────────────────────────────────────
   let history = [];
@@ -501,12 +456,7 @@ YASAK:
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          model: CFG.model,
-          max_tokens: CFG.maxTokens,
-          system: SYSTEM,
-          messages: apiMessages
-        })
+        body: JSON.stringify({ messages: apiMessages })
       });
 
       const data = await res.json();
@@ -516,6 +466,7 @@ YASAK:
         const errMap = {
           'authentication_error': 'API anahtarı hatalı. Lütfen bizimle iletişime geçin.',
           'overloaded_error': 'Şu an yoğunluk var. Lütfen birkaç saniye bekleyin.',
+          'rate_limit_error': 'Kısa sürede çok fazla mesaj gönderildi. Birkaç dakika sonra tekrar deneyin veya WhatsApp\'tan yazın.',
         };
         renderMsg('bot', errMap[data.error.type] || 'Bir hata oluştu, lütfen tekrar deneyin.');
         fallbackCTA();
