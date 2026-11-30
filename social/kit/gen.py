@@ -124,7 +124,7 @@ SL = {}  # name -> html
 # ============ MONDAY (IG remaining 2,4,5) ============
 S = "SHOPIFY × AI / 01"
 SL["mon_ig_2"] = page(S, "02 / 06",
-    ttl('6 ay önce sorduk:<br><span class="lime">AI premium temayı</span> gereksiz kılar mı?', 80) +
+    ttl('Soru şu:<br><span class="lime">AI premium temayı</span> gereksiz kılar mı?', 80) +
     '<div style="display:flex;align-items:center;gap:40px;margin-top:80px">'
     '<div style="text-align:center"><div class="card" style="width:300px;height:380px;padding:22px;display:flex;flex-direction:column;gap:12px">'
     '<div class="mono" style="font-size:15px;color:#8A877F">PREMIUM TEMA</div>'
